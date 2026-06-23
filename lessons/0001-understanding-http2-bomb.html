@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Lesson 1: Understanding HTTP/2 Bomb (CVE-2026-49975)</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script>
+    function checkAnswer(selectedOption) {
+      const feedback = document.getElementById('quiz-feedback');
+      if (selectedOption === 'A') {
+        feedback.className = 'info';
+        feedback.innerHTML = '<strong>正确！</strong> Nginx 的 HPACK 实现中，每次客户端引用动态表中的索引时，服务器都会复制键和值并分配一个新的 <code>ngx_table_elt_t</code> 结构体（56 字节），从而引发了约 70:1 的内存放大效应。';
+      } else {
+        feedback.className = 'warning';
+        feedback.innerHTML = '<strong>错误。</strong> 提示：请回想 HPACK 索引引用的机制。虽然流量窗口和连接设置在漏洞链中起到保持内存的作用，但引起内存“爆炸式放大”的根源在于头部解压时的重复内存分配。';
+      }
+      feedback.style.display = 'block';
+    }
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Lesson 1: Understanding HTTP/2 Bomb</h1>
+      <p class="subtitle">全面剖析 HTTP/2 协议缺陷导致的内存耗尽漏洞 (CVE-2026-49975)</p>
+    </header>
+
+    <main>
+      <h2>1. 什么是 HTTP/2 Bomb？</h2>
+      <p>
+        <strong>HTTP/2 Bomb</strong>（又称 HPACK 压缩炸弹，漏洞编号 <strong>CVE-2026-49975</strong>）是 2026 年 6 月披露的一款针对 HTTP/2 协议实现的高危拒绝服务（DoS）漏洞。
+        该漏洞主要影响 <strong>Nginx (1.29.8以下)</strong>、Apache HTTPD、IIS、Envoy 和 Cloudflare Pingora 等主流 Web 服务器的默认配置。
+      </p>
+      <p>
+        与 2023 年利用取消流来消耗 CPU 的 <em>HTTP/2 Rapid Reset (CVE-2023-44487)</em> 漏洞不同，<strong>HTTP/2 Bomb 专门针对服务器内存进行消耗</strong>。
+        一个仅拥有 100 Mbps 带宽的普通攻击者，可在数秒内使一台未打补丁的服务器耗尽内存（OOM）崩溃。
+      </p>
+
+      <h2>2. 核心漏洞链原理</h2>
+      <p>该漏洞的触发并非单一技术，而是巧妙地将两个历史悠久的协议特性串联（Chain）在一起：</p>
+
+      <div class="step-card">
+        <span class="step-num">1</span>
+        <div class="step-title">HPACK 索引表内存放大（Bookkeeping Amplification）</div>
+        <p style="margin-top: 0.5rem; margin-bottom: 0; color: var(--text-muted);">
+          HTTP/2 引入了 <strong>HPACK</strong> 头部压缩算法。HPACK 维护一个动态表，客户端可向表中插入键值对，后续请求只需发送 1 字节的“索引号”即可引用该头部。
+          然而，Nginx 在解析这些索引引用时，会为<strong>每一次</strong>引用从请求内存池中分配一份新的拷贝，并推入头部列表 <code>ngx_table_elt_t</code> (56字节)。
+          攻击者可以发送 32,000 个重复的 1 字节索引引用，服务器在接收 32 KB 数据包时，却在内存中分配了多达 2.2 MB 的空间，产生约 <strong>70:1 的内存放大比率</strong>。
+        </p>
+      </div>
+
+      <div class="step-card">
+        <span class="step-num">2</span>
+        <div class="step-title">Slowloris 式流量窗口锁死（Window Stall）</div>
+        <p style="margin-top: 0.5rem; margin-bottom: 0; color: var(--text-muted);">
+          如果只是内存放大，请求处理完后内存就会被释放。但攻击者在连接握手时，通过设置 <code>INITIAL_WINDOW_SIZE = 0</code>，将响应的<strong>数据传输窗口锁死为 0</strong>。
+          此时，Nginx 必须缓存响应内容，因为有未决的写事件，Nginx 无法销毁该 Stream 的内存池。
+          为了防止连接超时（默认 60s <code>send_timeout</code>），攻击者每隔 50 秒发送一个 1 字节的 <code>WINDOW_UPDATE</code> 帧，使得 Nginx 只发送 1 字节响应并重新重置超时计时器。
+          这样，数吉字节（GB）的内存就被“钉”在服务器中，无法被操作系统回收。
+        </p>
+      </div>
+
+      <div class="step-card">
+        <span class="step-num">3</span>
+        <div class="step-title">协议防洪机制失效（Flood Blindness）</div>
+        <p style="margin-top: 0.5rem; margin-bottom: 0; color: var(--text-muted);">
+          Nginx 具有内置的 HTTP/2 洪泛检测（Flood Detection），其原理是比较“读取的字节”和“实际处理的负载字节”，如果协议开销比例过大则切断连接。
+          然而，攻击者发送的 HPACK 索引包完全是合法的 HTTP/2 头部数据，协议开销比率接近 1:1，防洪检测对此处于完全“失明”状态。
+        </p>
+      </div>
+
+      <h2>3. 动手实操：本地环境复现</h2>
+      <p>为了直观感受这个漏洞，我们已经在 <code>./lab/</code> 文件夹下准备了漏洞复现靶场。</p>
+      
+      <div class="info">
+        <strong>提示：</strong>在 Windows 环境下，你可以使用 PowerShell 命令行进行以下操作。
+      </div>
+
+      <h3>第一步：构建漏洞 Nginx 容器</h3>
+      <p>执行以下命令构建包含漏洞（Nginx 1.26.0）的 Docker 镜像：</p>
+      <pre><code>docker build -t nginx-h2-poc ./lab</code></pre>
+
+      <h3>第二步：启动容器</h3>
+      <p>运行 Nginx 容器，将端口映射到宿主机的 <code>8443</code> 端口：</p>
+      <pre><code>docker run -d --name nginx-h2-poc --memory=16g -p 8443:443 nginx-h2-poc</code></pre>
+
+      <h3>第三步：监控 Nginx 内存 (VmRSS)</h3>
+      <p>开启一个新终端窗口，监控容器内 Nginx 工作进程（Worker）的实际物理内存使用情况：</p>
+      <pre><code>docker exec -it nginx-h2-poc /usr/bin/python3 /poc/monitor_rss.py</code></pre>
+
+      <h3>第四步：运行 HPACK 炸弹攻击脚本</h3>
+      <p>使用 Node.js 脚本启动一个连接的演示攻击（大约会消耗服务器 280MB 内存）：</p>
+      <pre><code>node ./lab/hpack_bomb.js --host 127.0.0.1 --port 8443 -n 1 --hold 60</code></pre>
+      <p>你可以切换到监控窗口，仔细观察随着攻击脚本运行，Nginx 进程的 RSS 内存是如何在瞬间暴涨，并且在连接保持（hold）期间一直被锁死的！</p>
+
+      <h2>4. 思考与自测</h2>
+      <div class="quiz-container">
+        <p class="quiz-title">💡 课后测验: 引起 HTTP/2 Bomb 内存放大效应的最核心因素是？</p>
+        <label class="quiz-option">
+          <input type="radio" name="q1" value="A" onclick="checkAnswer('A')">
+          Each indexed header duplicates server memory
+        </label>
+        <label class="quiz-option">
+          <input type="radio" name="q1" value="B" onclick="checkAnswer('B')">
+          Each settings frame overrides window sizing
+        </label>
+        <label class="quiz-option">
+          <input type="radio" name="q1" value="C" onclick="checkAnswer('C')">
+          Each server response returns static content
+        </label>
+        <div id="quiz-feedback" style="display: none; margin-top: 1.5rem;"></div>
+      </div>
+    </main>
+
+    <div class="footer">
+      <span>参考资料: <a href="https://blog.calif.io/p/codex-discovered-a-hidden-http2-bomb" target="_blank">Codex Discovered a Hidden HTTP/2 Bomb (Calif)</a></span>
+      <span>如有疑问，请直接向 Antigravity 提问。</span>
+    </div>
+  </div>
+</body>
+</html>

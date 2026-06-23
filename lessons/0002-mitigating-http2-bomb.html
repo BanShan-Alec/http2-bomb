@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Lesson 2: Mitigating HTTP/2 Bomb (CVE-2026-49975)</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <script>
+    function checkAnswer(selectedOption) {
+      const feedback = document.getElementById('quiz-feedback');
+      if (selectedOption === 'A') {
+        feedback.className = 'info';
+        feedback.innerHTML = '<strong>正确！</strong> 如果无法立即升级 Nginx，最直接且彻底的配置级缓解措施是禁用 HTTP/2 协议（即从 <code>listen</code> 指令中移除 <code>http2</code> 标志），回退到 HTTP/1.1，从而完全规避针对 HPACK 动态表和流控的漏洞攻击。';
+      } else {
+        feedback.className = 'warning';
+        feedback.innerHTML = '<strong>错误。</strong> 提示：该漏洞的核心前提是客户端与服务端之间通过 HTTP/2 协议进行通信。调整超时时间或增大缓冲区大小并不能阻止 HPACK 的内存放大效应。';
+      }
+      feedback.style.display = 'block';
+    }
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Lesson 2: Mitigating HTTP/2 Bomb</h1>
+      <p class="subtitle">深度探讨 HTTP/2 Bomb 的防御方案与配置级缓解措施</p>
+    </header>
+
+    <main>
+      <p>
+        在前一课中，我们了解了 HTTP/2 Bomb 是如何通过<strong>HPACK 内存放大</strong>和<strong>流控锁死</strong>来消耗服务器内存的。
+        本课我们将学习如何在实际生产中实施修复和缓解，以确保服务的可用性。
+      </p>
+
+      <h2>1. 官方修复方案：<code>max_headers</code> 限制指令</h2>
+      <p>
+        为了应对 HTTP/2 Bomb 等通过大量“微型头部”规避大小限制的攻击，Nginx 官方在 <strong>1.29.8</strong> 及 <strong>1.27.1</strong> 版本中引入了全新的安全防护机制：
+      </p>
+      
+      <div class="step-card">
+        <span class="step-num">✓</span>
+        <div class="step-title"><code>max_headers</code> 配置指令</div>
+        <p style="margin-top: 0.5rem; margin-bottom: 0; color: var(--text-muted);">
+          新引入的 <code>max_headers</code> 指令定义在 <code>http</code> 或 <code>server</code> 上下文中。
+          它设置了一个硬性计数限制，规定单个请求中允许包含的 HTTP 头部条目的<strong>最大数量</strong>。
+          一旦请求的头部数量超过此限制，Nginx 将会立即终止流并向客户端返回 <code>400 Bad Request</code>，从而阻断了内存放大的积累。
+          该指令的<strong>默认值为 1000</strong>，这足以满足绝大多数正常客户端的需求，又能有效拦截数万级头部的炸弹攻击。
+        </p>
+      </div>
+
+      <h2>2. 实操验证：升级与配置修复</h2>
+      <p>接下来我们将通过修改本地 Docker 环境来验证防御效果：</p>
+
+      <h3>步骤一：升级 Nginx Base 镜像</h3>
+      <p>
+        我们需要将基础镜像修改为已修复该漏洞的官方版本（如 <code>nginx:1.27.1</code>）。
+        请打开本地的 <a href="../lab/Dockerfile" target="_blank">lab/Dockerfile</a>，将第一行修改为：
+      </p>
+      <pre><code>FROM nginx:1.27.1</code></pre>
+
+      <h3>步骤二：在配置中启用防护</h3>
+      <p>
+        打开本地的 <a href="../lab/nginx.conf" target="_blank">lab/nginx.conf</a>，在 <code>server</code> 块中（或者 <code>http</code> 块中）显式添加 <code>max_headers</code> 指令来调整允许的头部数量限制（例如限制为 500 个）：
+      </p>
+      <pre><code>server {
+    listen 443 ssl http2;
+    max_headers 500; # 限制单个请求的头部数量为 500
+    ...
+}</code></pre>
+
+      <h3>步骤三：重新构建并启动容器</h3>
+      <p>在宿主机 PowerShell 终端执行以下命令重新构建并运行容器：</p>
+      <pre><code>docker rm -f nginx-h2-poc
+docker build -t nginx-h2-poc ./lab
+docker run -d --name nginx-h2-poc --memory=16g -p 8443:443 nginx-h2-poc</code></pre>
+
+      <h3>步骤四：使用 Node.js 验证攻击是否被成功拦截</h3>
+      <p>使用 Node.js 运行我们的 HPACK 炸弹攻击脚本：</p>
+      <pre><code>node ./lab/hpack_bomb.js --host 127.0.0.1 --port 8443 -n 1 --hold 60</code></pre>
+      <p>
+        此时，你会在攻击控制台看到 <code>Connection lost during drip</code> 或 <code>Received GOAWAY</code> 的错误，
+        同时通过内存监控可以发现，Nginx 进程的 RSS 内存<strong>几乎没有任何上涨</strong>。这证明新版本成功拦截了攻击！
+      </p>
+
+      <h2>3. 临时缓解措施（无法立即升级时）</h2>
+      <p>如果由于业务依赖或部署限制，无法在短时间内升级 Nginx，有以下临时防御策略：</p>
+      <ul>
+        <li><strong>禁用 HTTP/2 协议</strong>：将 Nginx 配置中 <code>listen</code> 指令的 <code>http2</code> 去掉，回退到 HTTP/1.1。这是最彻底且不需要升级的临时方案。</li>
+        <li><strong>边界网关过滤</strong>：在 vulnerable 服务器前面部署负载均衡器（如 WAF、SLB 或安全代理），由边界网关终结 HTTP/2连接，并强制过滤请求头数量。</li>
+      </ul>
+
+      <h2>4. 思考与自测</h2>
+      <div class="quiz-container">
+        <p class="quiz-title">💡 课后测验: 假设您无法立即升级存在漏洞的 Nginx 服务器，下列哪项是防范该漏洞最有效的配置级缓解措施？</p>
+        <label class="quiz-option">
+          <input type="radio" name="q2" value="A" onclick="checkAnswer('A')">
+          Disable HTTP2 protocol on listening port
+        </label>
+        <label class="quiz-option">
+          <input type="radio" name="q2" value="B" onclick="checkAnswer('B')">
+          Decrease client timeout on socket connection
+        </label>
+        <label class="quiz-option">
+          <input type="radio" name="q2" value="C" onclick="checkAnswer('C')">
+          Increase client buffer for header reading
+        </label>
+        <div id="quiz-feedback" style="display: none; margin-top: 1.5rem;"></div>
+      </div>
+    </main>
+
+    <div class="footer">
+      <span><a href="./0001-understanding-http2-bomb.html">&lt; 返回第一课</a></span>
+      <span>如有疑问，请直接向 Antigravity 提问。</span>
+    </div>
+  </div>
+</body>
+</html>
