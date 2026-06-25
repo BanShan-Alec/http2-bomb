@@ -56,11 +56,17 @@ node ./lab/hpack_bomb.js --host 127.0.0.1 --port 8443 -n 1 --hold 60
 
 ---
 
-## 📂 辅助学习文档
+## 🛠️ 关于教学机制与文档结构 (Skill & Files)
 
-本工作区根目录下还包含以下文档来辅助您的学习：
+### 1. 生成机制
+本课程是利用 Agent 体系中的 **`teach` 技能** 生成并维护的。该技能将当前代码目录视为一个“状态化的教学空间”，支持多轮学习进度跟踪、课程内容自适应调整（ZPD 理论），并在浏览器中生成美观的、支持课后测验的课时页面。
 
-*   **[MISSION.md](file:///H:/http2-bomb/MISSION.md)**：本课程的核心学习目标与成功定义指标。
-*   **[GLOSSARY.md](file:///H:/http2-bomb/GLOSSARY.md)**：包含 HTTP/2 协议、帧、动态表、内存机制相关的术语说明。
-*   **[RESOURCES.md](file:///H:/http2-bomb/RESOURCES.md)**：整理的顶级安全博文链接、RFC 官方标准文档以及安全交流社区。
-*   **[learning-records/](file:///H:/http2-bomb/learning-records/)**：记录您在各阶段学习心得与思维类比沉淀的归档目录。
+### 2. 核心 Markdown 文件说明
+本工作区根目录下包含多个专职 Markdown 文件，它们不是零散的零碎文件，而是教学系统的重要组成部分：
+
+*   **[MISSION.md](file:///H:/http2-bomb/MISSION.md)**：**学习使命指南**。定义并锚定了本次学习的最终现实目标与衡量指标，确保学习紧贴实际安全和研发需求。
+*   **[GLOSSARY.md](file:///H:/http2-bomb/GLOSSARY.md)**：**主题词汇表**。统一维护了本课题中所有专业名词的权威释义（如 HPACK、流控、VmRSS、Slowloris），保证各课时与对话中的概念和表述完全一致。
+*   **[RESOURCES.md](file:///H:/http2-bomb/RESOURCES.md)**：**推荐学习资源**。归纳了由安全专家推荐的一手高信度知识源头（如 RFC、Calif 研究博文）和安全前沿讨论社区，保护知识不失真。
+*   **[NOTES.md](file:///H:/http2-bomb/NOTES.md)**：**教师随手记**。用于记录您的学习偏好、技术背景储备（例如熟悉 React Fiber）以及后续关卡的备忘策略。
+*   **[learning-records/](file:///H:/http2-bomb/learning-records/)**：**学习足迹记录**（类似于 ADR 决策记录）。保存了您在各阶段的心得与高水平类比思维（如将 HTTP/2 分帧类比为 React Fiber），用来辅助计算后续的最优学习曲线。
+
