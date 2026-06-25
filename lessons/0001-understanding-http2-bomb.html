@@ -25,6 +25,14 @@
       <p class="subtitle">全面剖析 HTTP/2 协议缺陷导致的内存耗尽漏洞 (CVE-2026-49975)</p>
     </header>
 
+    <nav class="nav-bar">
+      <a href="0000-http1-vs-http2.html">Lesson 0: 协议对比</a>
+      <a href="0001-understanding-http2-bomb.html" class="active">Lesson 1: 漏洞原理</a>
+      <a href="0002-mitigating-http2-bomb.html">Lesson 2: 防御策略</a>
+    </nav>
+
+
+
     <main>
       <h2>1. 什么是 HTTP/2 Bomb？</h2>
       <p>
@@ -69,7 +77,18 @@
         </p>
       </div>
 
-      <h2>3. 动手实操：本地环境复现</h2>
+      <h2>3. 用通俗的话解释：『餐厅点单』大戏</h2>
+      <div class="note">
+        <p><strong>模拟场景：</strong> 假设服务器是一家<strong>忙碌的餐厅</strong>，其物理内存是厨房里用来挂订单小票的<strong>展示板</strong>（空间有限）。</p>
+        <ul>
+          <li><strong>快捷点单黑板 (HPACK 动态表)</strong>：为了方便点单，餐厅在墙上挂了个黑板。常客说：“把‘少盐多辣不要洋葱的大份海鲜炒饭’写在黑板的 62 号位置。” 以后点单只需向服务员出示极小的字条 <code>[62号]</code> 即可，极其省事。</li>
+          <li><strong>制造大票 (Memory Amplification)</strong>：恶意食客坐下，先让前台在 62 号写上一个字母 <code>A</code>。接着递上一张 32 KB 的订单纸条（大小完全在餐厅规定限额内），上面重复写了 32,000 个 <code>[62号]</code>。虽然纸条只有 32 KB，但根据规定，厨师必须为每一个 <code>[62号]</code> 复制并打印一张独立的订单小票钉在展示板上。这瞬间在厨房堆积了 32,000 张小票，消耗了多达 2 MB 展示空间（产生约 70:1 的放大效应）。</li>
+          <li><strong>分身术 (Multiplexing)</strong>：利用多路复用，食客分身成 128 人并发点单，瞬间在厨房展示板钉上 400 多万张小票，占用 240 MB 展示空间！</li>
+          <li><strong>锁死厨房 (Slowloris Hold)</strong>：食客大喊：“关上出菜口，我一粒米也不收！”（INITIAL_WINDOW_SIZE = 0）。菜送不走，400 万张小票只能死死挂在墙上（内存无法释放）。食客每 50 秒来拿走一粒米（发送 1 字节 WINDOW_UPDATE）重置超时计时器，导致厨房小票永远被钉死，餐厅很快因内存耗尽（OOM）崩溃！</li>
+        </ul>
+      </div>
+
+      <h2>4. 动手实操：本地环境复现</h2>
       <p>为了直观感受这个漏洞，我们已经在 <code>./lab/</code> 文件夹下准备了漏洞复现靶场。</p>
       
       <div class="info">
@@ -91,9 +110,9 @@
       <h3>第四步：运行 HPACK 炸弹攻击脚本</h3>
       <p>使用 Node.js 脚本启动一个连接的演示攻击（大约会消耗服务器 280MB 内存）：</p>
       <pre><code>node ./lab/hpack_bomb.js --host 127.0.0.1 --port 8443 -n 1 --hold 60</code></pre>
-      <p>你可以切换到监控窗口，仔细观察随着攻击脚本运行，Nginx 进程的 RSS 内存是如何在瞬间暴涨，并且在连接保持（hold）期间一直被锁死的！</p>
+      <p>你可以切换到监控窗口，仔细观察随着攻击脚本运行，Nginx 进程 of RSS 内存是如何在瞬间暴涨，并且在连接保持（hold）期间一直被锁死的！</p>
 
-      <h2>4. 思考与自测</h2>
+      <h2>5. 思考与自测</h2>
       <div class="quiz-container">
         <p class="quiz-title">💡 课后测验: 引起 HTTP/2 Bomb 内存放大效应的最核心因素是？</p>
         <label class="quiz-option">

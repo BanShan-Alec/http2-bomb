@@ -24,7 +24,11 @@
       <h1>Lesson 2: Mitigating HTTP/2 Bomb</h1>
       <p class="subtitle">深度探讨 HTTP/2 Bomb 的防御方案与配置级缓解措施</p>
     </header>
-
+    <nav class="nav-bar">
+      <a href="0000-http1-vs-http2.html">Lesson 0: 协议对比</a>
+      <a href="0001-understanding-http2-bomb.html">Lesson 1: 漏洞原理</a>
+      <a href="0002-mitigating-http2-bomb.html" class="active">Lesson 2: 防御策略</a>
+    </nav>
     <main>
       <p>
         在前一课中，我们了解了 HTTP/2 Bomb 是如何通过<strong>HPACK 内存放大</strong>和<strong>流控锁死</strong>来消耗服务器内存的。
@@ -81,14 +85,24 @@ docker run -d --name nginx-h2-poc --memory=16g -p 8443:443 nginx-h2-poc</code></
         同时通过内存监控可以发现，Nginx 进程的 RSS 内存<strong>几乎没有任何上涨</strong>。这证明新版本成功拦截了攻击！
       </p>
 
-      <h2>3. 临时缓解措施（无法立即升级时）</h2>
+      <h2>3. 用通俗的话解释：『厨房整改』大戏</h2>
+      <div class="note">
+        <p><strong>修复对策场景：</strong> 为了阻止无赖顾客再次用一张 32 KB 纸条堆满 32,000 张小票，餐厅经理（安全工程师）实施了以下整改方案：</p>
+        <ul>
+          <li><strong>限制小票限额 (对应 <code>max_headers</code> 补丁)</strong>：厨房立下新规，每张点单纸条上的菜品代号总数不得超过 1000 个。前台一旦发现代号多得离谱，直接将订单扔掉并把顾客请出去（400 Bad Request）。由于上限被锁死在 1000 个（最多 7.5 MB 内存），搞破坏的食客就无法搞垮厨房。如果他们想开更多连接（比如几百个连接），大门口的防骚扰机制（频次和连接限制）就会立刻警报并拉黑他们。</li>
+          <li><strong>退回传统点单 (对应禁用 HTTP/2)</strong>：如果暂时改不了规定，经理可以直接擦掉墙上的快捷黑板，取消快捷代号服务。所有顾客点单必须用长文本大声念出完整菜单（HTTP/1.1）。在 32 KB 的纸张限制下，食客最多写满几十个菜名纸条就会爆掉，内存放大机制彻底失效。</li>
+          <li><strong>门口设安检过滤 (对应部署 WAF / 边界网关)</strong>：在餐厅门口设立关卡，由一个聪明的接待员（WAF/逆向代理）先预审顾客的订单，确保没有异常的代号轰炸，然后再递送给厨房。</li>
+        </ul>
+      </div>
+
+      <h2>4. 临时缓解措施（无法立即升级时）</h2>
       <p>如果由于业务依赖或部署限制，无法在短时间内升级 Nginx，有以下临时防御策略：</p>
       <ul>
         <li><strong>禁用 HTTP/2 协议</strong>：将 Nginx 配置中 <code>listen</code> 指令的 <code>http2</code> 去掉，回退到 HTTP/1.1。这是最彻底且不需要升级的临时方案。</li>
         <li><strong>边界网关过滤</strong>：在 vulnerable 服务器前面部署负载均衡器（如 WAF、SLB 或安全代理），由边界网关终结 HTTP/2连接，并强制过滤请求头数量。</li>
       </ul>
 
-      <h2>4. 思考与自测</h2>
+      <h2>5. 思考与自测</h2>
       <div class="quiz-container">
         <p class="quiz-title">💡 课后测验: 假设您无法立即升级存在漏洞的 Nginx 服务器，下列哪项是防范该漏洞最有效的配置级缓解措施？</p>
         <label class="quiz-option">
