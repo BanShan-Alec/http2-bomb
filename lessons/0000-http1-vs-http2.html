@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Lesson 0: HTTP/1.x vs HTTP/2 Foundational Guide</title>
+  <link rel="stylesheet" href="../assets/style.css">
+  <style>
+    .simulator-container {
+      background: rgba(30, 41, 59, 0.4);
+      border: 1px solid var(--border-color);
+      border-radius: 0.75rem;
+      padding: 1.5rem;
+      margin-top: 2rem;
+      margin-bottom: 2rem;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    }
+    .sim-controls {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .sim-btn {
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      padding: 0.5rem 1rem;
+      border-radius: 0.375rem;
+      cursor: pointer;
+      font-weight: 500;
+      transition: all 0.2s ease;
+      font-family: var(--font-sans);
+    }
+    .sim-btn:hover {
+      border-color: var(--primary-color);
+      color: #ffffff;
+    }
+    .sim-btn.active {
+      background: var(--primary-color);
+      border-color: var(--primary-color);
+      color: #ffffff;
+      box-shadow: 0 0 10px rgba(99, 102, 241, 0.4);
+    }
+    .pipeline-area {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      height: 120px;
+      margin-bottom: 1.5rem;
+      position: relative;
+    }
+    .node-label {
+      background: #1e293b;
+      border: 1px solid var(--border-color);
+      padding: 0.5rem;
+      border-radius: 0.5rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      width: 70px;
+      text-align: center;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+    }
+    .client-node {
+      border-left: 4px solid var(--primary-color);
+    }
+    .server-node {
+      border-right: 4px solid var(--accent-green);
+    }
+    .pipe {
+      flex-grow: 1;
+      height: 64px;
+      background: linear-gradient(90deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.8));
+      border: 2px solid #334155;
+      border-radius: 32px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.5);
+    }
+    .flow-track {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .sim-block {
+      position: absolute;
+      height: 38px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #ffffff;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+      top: 13px;
+      transition: all 0.3s ease;
+    }
+    .block-h1-img {
+      width: 130px;
+      background: linear-gradient(135deg, #f43f5e, #be123c);
+      left: 10px;
+    }
+    .block-h1-css {
+      width: 70px;
+      background: linear-gradient(135deg, #0ea5e9, #0369a1);
+      left: -90px;
+    }
+    .block-h1-js {
+      width: 70px;
+      background: linear-gradient(135deg, #10b981, #047857);
+      left: -180px;
+    }
+    .frame-block {
+      width: 48px;
+      height: 22px;
+      border-radius: 4px;
+      font-size: 0.65rem;
+      position: absolute;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+    }
+    .frame-img {
+      background: linear-gradient(135deg, #f43f5e, #be123c);
+    }
+    .frame-css {
+      background: linear-gradient(135deg, #0ea5e9, #0369a1);
+    }
+    .frame-js {
+      background: linear-gradient(135deg, #10b981, #047857);
+    }
+    .sim-explanation {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border-color);
+      border-radius: 0.5rem;
+      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+  </style>
+  <script>
+    function checkAnswer(selectedOption) {
+      const feedback = document.getElementById('quiz-feedback');
+      if (selectedOption === 'A') {
+        feedback.className = 'info';
+        feedback.innerHTML = '<strong>正确！</strong> HTTP/2 的<strong>多路复用（Multiplexing）</strong>通过引入“二进制分帧”层，允许在单个 TCP 连接上并发并发地交错收发多个请求 and 响应的帧，彻底解决了 HTTP/1.x 时代在应用层存在的队头阻塞问题。';
+      } else {
+        feedback.className = 'warning';
+        feedback.innerHTML = '<strong>错误。</strong> 提示：虽然头部压缩和服务器推送都是 HTTP/2 的核心特性，但解决并发传输阻塞、允许在单条连接上自由交错帧的特性称为多路复用。';
+      }
+      feedback.style.display = 'block';
+    }
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Lesson 0: HTTP/1.x vs HTTP/2 基础对比</h1>
+      <p class="subtitle">全面理解 HTTP 协议演进，打牢协议分析与网络安全基础</p>
+    </header>
+
+    <nav class="nav-bar">
+      <a href="0000-http1-vs-http2.html" class="active">Lesson 0: 协议对比</a>
+      <a href="0001-understanding-http2-bomb.html">Lesson 1: 漏洞原理</a>
+      <a href="0002-mitigating-http2-bomb.html">Lesson 2: 防御策略</a>
+    </nav>
+
+
+
+    <main>
+      <p>
+        在深入研究 <strong>HTTP/2 Bomb</strong> 之前，我们必须先厘清 HTTP/2 为什么要被设计出来，它与古老的 HTTP/1.x 到底有什么本质上的不同。
+        只有理解了这些演进，你才能明白为什么 HTTP/2 的新机制会引入意想不到的安全盲区。
+      </p>
+
+      <h2>1. HTTP/1.x 的核心缺陷</h2>
+      <p>HTTP/1.1 是一个简单直观的文本协议，但正是其“文本化”和“串行化”的设计限制了网络性能：</p>
+      
+      <div class="step-card">
+        <span class="step-num">1</span>
+        <div class="step-title">应用层队头阻塞 (Head-of-Line Blocking, HOLB)</div>
+        <p style="margin-top: 0.5rem; margin-bottom: 0; color: var(--text-muted);">
+          在 HTTP/1.1 中，尽管可以使用持久连接（Keep-Alive），但同一个 TCP 连接上<strong>同一时刻只能处理一个请求</strong>。
+          也就是说，如果前面的请求响应被卡住（比如服务器查询数据库太慢），后面的所有请求都必须排队等待。
+          为了缓解这个问题，现代浏览器不得不为同一个域名默认开启多达 6 个并发的 TCP 连接，但这会消耗大量系统资源。
+        </p>
+      </div>
+
+      <div class="step-card">
+        <span class="step-num">2</span>
+        <div class="step-title">明文传输与巨大的头部开销 (Plaintext & Huge Headers)</div>
+        <p style="margin-top: 0.5rem; margin-bottom: 0; color: var(--text-muted);">
+          HTTP/1.1 的头部完全是可读文本，随着 Web 复杂化，Cookie、User-Agent 等头部可能占用数 KB。
+          由于协议本身没有提供任何压缩头部的手段，每次交互都必须发送大量冗余文字，极大浪费了移动端和窄带宽环境下的传输资源。
+        </p>
+      </div>
+
+      <h2>2. HTTP/2 的突破性改进</h2>
+      <p>HTTP/2（RFC 7540）在保留了 HTTP 方法、状态码等语义的前提下，重构了底层的传输方式：</p>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-color);">特性</th>
+            <th style="text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-color);">HTTP/1.1</th>
+            <th style="text-align: left; padding: 0.5rem; border-bottom: 2px solid var(--border-color);">HTTP/2</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);"><strong>数据格式</strong></td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);">纯文本格式 (Text-based)</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);">二进制分帧格式 (Binary Framing)</td>
+          </tr>
+          <tr>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);"><strong>连接复用</strong></td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);">串行工作，一条连接一次一请求</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);"><strong>多路复用</strong>，单条连接高并发</td>
+          </tr>
+          <tr>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);"><strong>头部处理</strong></td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);">不压缩，每次重复发送明文</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);"><strong>HPACK 算法</strong>进行双向表格压缩</td>
+          </tr>
+          <tr>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);"><strong>服务器推送</strong></td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);">不支持，必须由客户端发起请求</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid var(--border-color);">支持 Server Push，主动推送资源</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>● 核心技术：二进制分帧层 (Binary Framing)</h3>
+      <p>
+        HTTP/2 性能跃升的根源在于引入了<strong>二进制分帧层</strong>。
+        它将所有的通信划分为极小的二进制“帧（Frame）”（例如 HEADERS 帧承载头部，DATA 帧承载实体），并把一轮完整的请求响应命名为“流（Stream）”。
+        通过在流上传输不同流 ID 的帧，多路复用得以实现：请求和响应的帧在单条连接上高度并发地交错发送，接收端根据流 ID 重新组装。
+      </p>
+
+      <!-- 🎬 Binary Framing Simulator Animation -->
+      <div class="simulator-container">
+        <h3>🎬 交互式动画：二进制分帧与多路复用 vs HTTP/1.1 队头阻塞</h3>
+        <p style="color: var(--text-muted); font-size: 0.95rem;">点击下方按钮切换协议，直观对比数据包在 TCP 通道中的传输行为：</p>
+        
+        <div class="sim-controls">
+          <button id="btn-http1" class="sim-btn active" onclick="playHttp1()">HTTP/1.1 (队头阻塞)</button>
+          <button id="btn-http2" class="sim-btn" onclick="playHttp2()">HTTP/2 (多路复用分帧)</button>
+        </div>
+
+        <div class="pipeline-area">
+          <div class="node-label client-node">浏览器</div>
+          <div class="pipe">
+            <div class="flow-track" id="flow-track">
+              <!-- Dynamically populated by JS -->
+            </div>
+          </div>
+          <div class="node-label server-node">服务器</div>
+        </div>
+        
+        <div class="sim-explanation" id="sim-explanation">
+          加载中...
+        </div>
+      </div>
+
+      <h2>3. 新机制带来的安全盲区</h2>
+      <p>正是这些看似完美的协议设计，在安全视角下产生了新的攻击面：</p>
+      <ul>
+        <li><strong>多路复用</strong>：由于单个 TCP 连接可以承载多达上百个并发流，且流的创建极其廉价，攻击者可以利用这一特性瞬间并发数万个流来实施资源耗尽攻击。</li>
+        <li><strong>HPACK 状态管理</strong>：服务器必须在内存中开辟空间存储每个连接的“动态表”（Dynamic Table），这给恶意客户端操纵表格结构、实现内存放大攻击（即 HTTP/2 Bomb）留下了可乘之机。</li>
+      </ul>
+
+      <h2>4. 思考与自测</h2>
+      <div class="quiz-container">
+        <p class="quiz-title">💡 课后测验: HTTP/2 中哪项特性直接解决了 HTTP/1.1 应用层的队头阻塞问题？</p>
+        <label class="quiz-option">
+          <input type="radio" name="q0" value="A" onclick="checkAnswer('A')">
+          Multiplexing frames over single connection
+        </label>
+        <label class="quiz-option">
+          <input type="radio" name="q0" value="B" onclick="checkAnswer('B')">
+          Header compression reducing redundant data
+        </label>
+        <label class="quiz-option">
+          <input type="radio" name="q0" value="C" onclick="checkAnswer('C')">
+          Server push transmitting critical assets
+        </label>
+        <div id="quiz-feedback" style="display: none; margin-top: 1.5rem;"></div>
+      </div>
+    </main>
+
+    <div class="footer">
+      <span><a href="./0001-understanding-http2-bomb.html">进入第一课：深入剖析 HTTP/2 Bomb 漏洞 &gt;</a></span>
+      <span>如有疑问，请直接向 Antigravity 提问。</span>
+    </div>
+  </div>
+
+  <script>
+    let animInterval = null;
+
+    function playHttp1() {
+      document.getElementById('btn-http1').classList.add('active');
+      document.getElementById('btn-http2').classList.remove('active');
+      
+      const explanation = document.getElementById('sim-explanation');
+      explanation.innerHTML = '<strong>HTTP/1.1 (队头阻塞) 状态：</strong> <br>红色大块（图片请求）体积大且传输慢，直接占满并卡在管道中。排在后面的蓝色（CSS）和绿色（JS）即使体积非常小，也必须等待前面的红色大块完全到达服务器后，才能依次进入管道完成传输。这就是应用层队头阻塞。';
+
+      const track = document.getElementById('flow-track');
+      track.innerHTML = `
+        <div class="sim-block block-h1-img" id="h1-img">慢图片 (Image)</div>
+        <div class="sim-block block-h1-css" id="h1-css">CSS</div>
+        <div class="sim-block block-h1-js" id="h1-js">JS</div>
+      `;
+
+      clearInterval(animInterval);
+      
+      const img = document.getElementById('h1-img');
+      const css = document.getElementById('h1-css');
+      const js = document.getElementById('h1-js');
+      
+      setTimeout(() => {
+        img.style.left = '40%';
+        img.style.transition = 'left 4s linear';
+        
+        setTimeout(() => {
+          css.style.left = 'calc(40% - 80px)';
+          css.style.transition = 'left 3s linear';
+          
+          js.style.left = 'calc(40% - 160px)';
+          js.style.transition = 'left 2.5s linear';
+        }, 500);
+        
+        setTimeout(() => {
+          img.style.left = '110%';
+          img.style.transition = 'left 1.5s linear';
+          
+          setTimeout(() => {
+            css.style.left = '110%';
+            css.style.transition = 'left 1.5s linear';
+            
+            setTimeout(() => {
+              js.style.left = '110%';
+              js.style.transition = 'left 1.5s linear';
+            }, 400);
+          }, 600);
+        }, 4000);
+      }, 100);
+    }
+
+    function playHttp2() {
+      document.getElementById('btn-http1').classList.remove('active');
+      document.getElementById('btn-http2').classList.add('active');
+
+      const explanation = document.getElementById('sim-explanation');
+      explanation.innerHTML = '<strong>HTTP/2 (多路复用分帧) 状态：</strong> <br>所有请求数据都被切分成带有流 ID 标识的小“帧”（S1 为图片，S3 为 CSS，S5 为 JS）。这些帧在单条连接上高度并行的交错混合发送。图片帧的缓慢不会卡住 CSS/JS 帧，资源无需等待排队即可即时送达，消除了队头阻塞！';
+
+      const track = document.getElementById('flow-track');
+      track.innerHTML = ''; 
+
+      clearInterval(animInterval);
+      
+      let frameCount = 0;
+      const totalFrames = 18;
+      
+      function spawnFrame() {
+        if (frameCount >= totalFrames) {
+          clearInterval(animInterval);
+          // Restart after a brief delay for looping
+          setTimeout(playHttp2, 2000);
+          return;
+        }
+        
+        const types = ['img', 'css', 'js'];
+        const type = types[frameCount % 3];
+        const streamId = type === 'img' ? '1' : (type === 'css' ? '3' : '5');
+        const desc = type === 'img' ? 'Img' : (type === 'css' ? 'CSS' : 'JS');
+        
+        const f = document.createElement('div');
+        f.className = `sim-block frame-block frame-${type}`;
+        
+        const offsetTop = 4 + (frameCount % 3) * 19;
+        f.style.top = `${offsetTop}px`;
+        f.style.left = '-60px';
+        f.innerHTML = `S${streamId}:${desc}`;
+        
+        track.appendChild(f);
+        
+        setTimeout(() => {
+          f.style.left = '110%';
+          f.style.transition = 'left 3s linear';
+        }, 50);
+        
+        setTimeout(() => {
+          if (f.parentNode) f.parentNode.removeChild(f);
+        }, 3100);
+        
+        frameCount++;
+      }
+      
+      animInterval = setInterval(spawnFrame, 300);
+      spawnFrame();
+    }
+
+    // Auto-play on load
+    window.addEventListener('DOMContentLoaded', () => {
+      playHttp1();
+    });
+  </script>
+</body>
+</html>
